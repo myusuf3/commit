@@ -85,7 +85,7 @@ func (c *Client) generate(ctx context.Context, prompt, diff string, jsonOutput b
 	if err != nil {
 		return "", err
 	}
-	text = unfence(strings.TrimSpace(text))
+	text = unfence(strings.TrimSpace(normalizeLineEndings(text)))
 	if text == "" {
 		return "", errors.New("provider returned empty content")
 	}
@@ -93,6 +93,11 @@ func (c *Client) generate(ctx context.Context, prompt, diff string, jsonOutput b
 		return "", errors.New("provider output contains invalid text or terminal control characters")
 	}
 	return text, nil
+}
+
+func normalizeLineEndings(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	return strings.ReplaceAll(text, "\r", "\n")
 }
 
 // validText rejects output that would display misleadingly or control the
@@ -146,7 +151,9 @@ func (c *Client) PullRequest(ctx context.Context, diff string) (app.PullRequest,
 	if !json.Valid([]byte(text)) || decoder.Decode(&payload) != nil {
 		return pr, errors.New("provider returned an invalid PR object (expected title and body)")
 	}
-	pr.Title, pr.Body = strings.TrimSpace(payload.Title), strings.TrimSpace(payload.Body)
+	pr.Title = strings.TrimSpace(payload.Title)
+	// JSON escapes only become line endings after decoding.
+	pr.Body = strings.TrimSpace(normalizeLineEndings(payload.Body))
 	if pr.Title == "" || pr.Body == "" || strings.ContainsAny(pr.Title, "\r\n\t") || !validText(pr.Title) || !validText(pr.Body) || len(pr.Title) > 256 || len(pr.Body) > 60000 {
 		return app.PullRequest{}, errors.New("provider returned invalid PR title or body")
 	}

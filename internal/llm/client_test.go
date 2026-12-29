@@ -29,7 +29,7 @@ func TestGenerateRequestsAndResults(t *testing.T) {
 			t.Error(err)
 		}
 		requests = append(requests, req)
-		text := "feat: add a thing"
+		text := "feat: add a thing\r\n\r\nFirst line\rSecond line"
 		if len(requests) == 2 {
 			text = `{"title":"Add a thing","body":"## Changes\n- A thing\n\n## Testing\nNot run."}`
 		}
@@ -38,7 +38,7 @@ func TestGenerateRequestsAndResults(t *testing.T) {
 	defer server.Close()
 	c := &Client{HTTP: server.Client(), BaseURL: server.URL + "/v1", APIKey: "test-key", Model: "test-model", Conventional: true}
 	msg, err := c.CommitMessage(context.Background(), "a diff")
-	if err != nil || msg != "feat: add a thing" {
+	if err != nil || msg != "feat: add a thing\n\nFirst line\nSecond line" {
 		t.Fatalf("message=%q error=%v", msg, err)
 	}
 	pr, err := c.PullRequest(context.Background(), "another diff")
@@ -69,6 +69,8 @@ func TestInvalidProviderResponses(t *testing.T) {
 		{"decoded escape", `{"title":"a","body":"\u001b[2J"}`, "stop", true},
 		{"multiple objects", `{"title":"a","body":"b"}{}`, "stop", true},
 		{"multiline title", `{"title":"a\nb","body":"b"}`, "stop", true},
+		{"CRLF title", `{"title":"a\r\nb","body":"b"}`, "stop", true},
+		{"control after CRLF", "fix: a\r\n\r\nb\x07c", "stop", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -175,7 +177,7 @@ func TestFencedPRJSONAndJSONMode(t *testing.T) {
 				_, chatFormat := req["response_format"]
 				_, responsesFormat := req["text"]
 				requested = chatFormat || responsesFormat
-				text := "```json\n{\"title\":\"Add a thing\",\"body\":\"Summary\"}\n```"
+				text := "```json\r{\"title\":\"Add a thing\",\"body\":\"Summary\\r\\n\\r\\nFirst\\rSecond\"}\r```"
 				if format == "responses" {
 					_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{"type": "message", "role": "assistant", "status": "completed", "content": []any{map[string]any{"type": "output_text", "text": text}}}}})
 					return
@@ -185,7 +187,7 @@ func TestFencedPRJSONAndJSONMode(t *testing.T) {
 			c := &Client{HTTP: s.Client(), BaseURL: s.URL, APIFormat: format, JSONMode: jsonMode}
 			pr, err := c.PullRequest(context.Background(), "diff")
 			s.Close()
-			if err != nil || pr.Title != "Add a thing" || pr.Body != "Summary" {
+			if err != nil || pr.Title != "Add a thing" || pr.Body != "Summary\n\nFirst\nSecond" {
 				t.Fatalf("%s: pr=%+v err=%v", format, pr, err)
 			}
 			if requested != jsonMode {
